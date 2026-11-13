@@ -1,0 +1,104 @@
+{
+  "name": "KP-1025",
+  "channels": [
+    {
+      "characteristicUUID": "2AF0",
+      "indicate": false,
+      "notify": true,
+      "read": false,
+      "serviceUUID": "18F0",
+      "write": false,
+      "writeWithoutResponse": false
+    },
+    {
+      "characteristicUUID": "2AF1",
+      "indicate": false,
+      "notify": false,
+      "read": false,
+      "serviceUUID": "18F0",
+      "write": true,
+      "writeWithoutResponse": true
+    },
+    {
+      "characteristicUUID": "FEC8",
+      "indicate": true,
+      "notify": false,
+      "read": false,
+      "serviceUUID": "FEE7",
+      "write": false,
+      "writeWithoutResponse": false
+    },
+    {
+      "characteristicUUID": "FEC7",
+      "indicate": false,
+      "notify": false,
+      "read": false,
+      "serviceUUID": "FEE7",
+      "write": true,
+      "writeWithoutResponse": true
+    },
+    {
+      "characteristicUUID": "FF01",
+      "indicate": false,
+      "notify": true,
+      "read": false,
+      "serviceUUID": "FF00",
+      "write": false,
+      "writeWithoutResponse": false
+    },
+    {
+      "characteristicUUID": "FF02",
+      "indicate": false,
+      "notify": false,
+      "read": false,
+      "serviceUUID": "FF00",
+      "write": true,
+      "writeWithoutResponse": true
+    },
+    {
+      "characteristicUUID": "FF03",
+      "indicate": false,
+      "notify": true,
+      "read": false,
+      "serviceUUID": "FF00",
+      "write": false,
+      "writeWithoutResponse": false
+    },
+    {
+      "characteristicUUID": "BEF8D6C9-9C21-4C9E-B632-BD58C1009F9F",
+      "indicate": true,
+      "notify": true,
+      "read": true,
+      "serviceUUID": "E7810A71-73AE-499D-8C15-FAA9AEF0C3F2",
+      "write": true,
+      "writeWithoutResponse": true
+    },
+    {
+      "characteristicUUID": "49535343-1E4D-4BD9-BA61-23C647249616",
+      "indicate": false,
+      "notify": true,
+      "read": false,
+      "serviceUUID": "49535343-FE7D-4AE5-8FA9-9FAFD205E455",
+      "write": false,
+      "writeWithoutResponse": false
+    },
+    {
+      "characteristicUUID": "49535343-8841-43F4-A8D4-ECBE34729BB3",
+      "indicate": false,
+      "notify": false,
+      "read": false,
+      "serviceUUID": "49535343-FE7D-4AE5-8FA9-9FAFD205E455",
+      "write": true,
+      "writeWithoutResponse": true
+    },
+    {
+      "characteristicUUID": "49535343-ACA3-481C-91EC-D85E28A60318",
+      "indicate": false,
+      "notify": true,
+      "read": false,
+      "serviceUUID": "49535343-FE7D-4AE5-8FA9-9FAFD205E455",
+      "write": true,
+      "writeWithoutResponse": false
+    }
+  ]
+}

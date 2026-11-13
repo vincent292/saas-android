@@ -15,16 +15,18 @@ export function usePosNotifications({
   onOpen,
   orders,
   restaurantId,
+  callIds = [],
 }: {
   enabled: boolean;
-  onOpen: () => void;
+  onOpen: (eventType?: string, navigate?: boolean) => void;
   orders: Order[];
   restaurantId: string;
+  callIds?: string[];
 }) {
   const player = useAudioPlayer(alertSound);
   const supported =
     enabled &&
-    Platform.OS !== "web" &&
+    Platform.OS !== "web" && Device.isDevice &&
     !(Platform.OS === "android" && Constants.appOwnership === "expo");
   const [status, setStatus] = useState<PosNotificationStatus>(
     supported ? "checking" : "unsupported",
@@ -34,7 +36,7 @@ export function usePosNotifications({
     () => enabled ? orders.filter((order) => order.status === "pending" && order.order_type !== "pos") : [],
     [enabled, orders],
   );
-  const sounding = pendingOrders.some((order) => !silencedIds.includes(order.id));
+  const sounding = pendingOrders.some((order) => !silencedIds.includes(order.id)) || callIds.some(id => !silencedIds.includes(id));
 
   useEffect(() => {
     void setAudioModeAsync({ interruptionMode: "doNotMix", playsInSilentMode: true });
@@ -81,7 +83,7 @@ export function usePosNotifications({
 
       let permission = await Notifications.getPermissionsAsync();
       if (!permission.granted && permission.canAskAgain) {
-        permission = await Notifications.requestPermissionsAsync();
+        permission = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
       }
       if (!permission.granted) {
         if (!cancelled) setStatus("denied");
@@ -89,14 +91,14 @@ export function usePosNotifications({
       }
 
       received = Notifications.addNotificationReceivedListener((notification) => {
-        if (notification.request.content.data?.type === "pos_new_order") onOpen();
+        if (["pos_new_order", "table_service_call"].includes(String(notification.request.content.data?.type)) && notification.request.content.data?.restaurantId === restaurantId) onOpen(String(notification.request.content.data?.type), false);
       });
       response = Notifications.addNotificationResponseReceivedListener((event) => {
-        if (event.notification.request.content.data?.type === "pos_new_order") onOpen();
+        if (["pos_new_order", "table_service_call"].includes(String(event.notification.request.content.data?.type)) && event.notification.request.content.data?.restaurantId === restaurantId) onOpen(String(event.notification.request.content.data?.type));
       });
       const last = Notifications.getLastNotificationResponse();
-      if (last?.notification.request.content.data?.type === "pos_new_order") {
-        onOpen();
+      if (["pos_new_order", "table_service_call"].includes(String(last?.notification.request.content.data?.type)) && last?.notification.request.content.data?.restaurantId === restaurantId) {
+        onOpen(String(last?.notification.request.content.data?.type));
         await Notifications.clearLastNotificationResponseAsync();
       }
 
@@ -131,6 +133,6 @@ export function usePosNotifications({
     pendingCount: pendingOrders.length,
     sounding,
     status: supported ? status : "unsupported",
-    stopSound: () => setSilencedIds(pendingOrders.map((order) => order.id)),
+    stopSound: () => setSilencedIds([...pendingOrders.map((order) => order.id), ...callIds]),
   };
 }

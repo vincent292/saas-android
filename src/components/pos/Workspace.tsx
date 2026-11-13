@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Clock3,
   LogOut,
+  MessageCircle,
   Play,
   Printer,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
 import { usePos } from "@/hooks/use-pos";
 import { usePosNotifications } from "@/hooks/use-pos-notifications";
 import { usePosPrinter } from "@/hooks/use-pos-printer";
+import { BankCheckoutManager, type PendingBankOrder } from "./BankCheckoutManager";
 import { api, errorMessage } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import type { Profile, Restaurant } from "@/lib/types";
@@ -23,6 +25,9 @@ import { Sale } from "./Sale";
 import { Orders } from "./Orders";
 import { Cash } from "./Cash";
 import { PrinterSettings } from "./PrinterSettings";
+import { WhatsAppInbox } from "./WhatsAppInbox";
+import { useTableService } from "@/hooks/use-table-service";
+import { TableServiceInbox } from "./TableServiceInbox";
 export function Workspace({
   restaurant,
   profile,
@@ -33,22 +38,32 @@ export function Workspace({
   change: () => void;
 }) {
   const { data, error, refreshing, refresh, live } = usePos(restaurant.id);
-  const printer = usePosPrinter(restaurant.id);
+  const printer = usePosPrinter(restaurant.id, data, data?.restaurant.canManage ?? restaurant.canManage, () => refresh(false));
+  const [bankOrder, setBankOrder] = useState<PendingBankOrder | null>(null);
   const [tab, setTab] = useState("sale"),
     [account, setAccount] = useState(false),
     [printerOpen, setPrinterOpen] = useState(false),
     [message, setMessage] = useState(""),
     [shiftBusy, setShiftBusy] = useState(false),
-    [shiftError, setShiftError] = useState("");
+    [shiftError, setShiftError] = useState(""),
+    [whatsappConversationId, setWhatsAppConversationId] = useState<string | undefined>(undefined);
   const manager = data?.restaurant.canManage ?? restaurant.canManage;
-  const openIncomingOrders = useCallback(() => {
-    setTab("orders");
+  const cashier = (data?.restaurant.role ?? restaurant.role) === "cashier";
+  const tableService = useTableService(restaurant.id);
+  const [tableInboxOpen, setTableInboxOpen] = useState(false);
+  const openIncomingOrders = useCallback((eventType?: string, navigate = true) => {
+    if (navigate) {
+      if (eventType === "table_service_call") setTableInboxOpen(true);
+      else setTab(manager ? "orders" : "sale");
+    }
     void refresh(false);
-  }, [refresh]);
+    void tableService.refresh();
+  }, [manager, refresh, tableService.refresh]);
   const notifications = usePosNotifications({
-    enabled: manager,
+    enabled: true,
     onOpen: openIncomingOrders,
-    orders: data?.orders ?? [],
+    orders: manager ? data?.orders ?? [] : [],
+    callIds: tableService.data.calls.map(call => call.id),
     restaurantId: restaurant.id,
   });
   const tabs = [
@@ -57,10 +72,11 @@ export function Workspace({
       ? [
           { id: "orders", label: "Pedidos", icon: ClipboardList },
           { id: "cash", label: "Caja", icon: Banknote },
+          ...(cashier ? [{ id: "whatsapp", label: "WhatsApp", icon: MessageCircle }] : []),
         ]
       : []),
   ];
-  const current = tab === "cash" && !manager ? "sale" : tab;
+  const current = (tab === "cash" && !manager) || (tab === "whatsapp" && !cashier) ? "sale" : tab;
   async function setShift(open: boolean) {
     if (shiftBusy) return;
     setShiftBusy(true);
@@ -116,6 +132,7 @@ export function Workspace({
               {live ? "En vivo" : "Sincronizando"}
             </Text>
             <View style={{ flexDirection: "row", gap: 6 }}>
+              <BankCheckoutManager userId={profile.id} restaurantId={restaurant.id} tables={data?.tables ?? []} activeOrder={bankOrder} onOpen={setBankOrder} onClose={() => setBankOrder(null)} onRefresh={() => { void refresh(false); void tableService.refresh(); }} onNotice={setMessage} />
               {manager ? (
                 <IconButton
                   icon={Printer}
@@ -131,6 +148,9 @@ export function Workspace({
               />
             </View>
           </View>
+        </View>
+        <View style={{ paddingHorizontal: 12, paddingTop: 8, gap: 6 }}><TableServiceInbox open={tableInboxOpen} setOpen={setTableInboxOpen} service={tableService} onOpenPayment={manager ? id => setBankOrder({ id, orderType: "table" }) : undefined} />
+          {tableService.data.calls.length > 0 && notifications.sounding ? <Button title="Silenciar llamadas" secondary onPress={notifications.stopSound} /> : null}
         </View>
         {Boolean(error) && (
           <View style={{ padding: 12 }}>
@@ -214,19 +234,28 @@ export function Workspace({
                     onRefresh={() => refresh(false)}
                     onSent={setMessage}
                     onCreated={(order) => {
-                      void printer.print(order, data, true);
+                      if (order.bank_payment_required && order.payment_status !== "paid") {
+                        setBankOrder({ id: order.id, orderType: order.order_type, autoStart: true });
+                      }
+                      // Automatic printing observes the approved server snapshot.
                     }}
                   />
                 </View>
                 {current === "orders" && manager ? (
                   <Orders
                     data={data}
-                    onPrint={(order) => printer.print(order, data)}
-                    onRefresh={() => refresh()}
-                    printing={printer.printing}
-                  />
-                ) : null}
+                  onPrint={(order) => printer.print(order, data)}
+                  onRefresh={() => refresh()}
+                  onOpenWhatsApp={(conversationId) => {
+                    if (!cashier) return;
+                    setWhatsAppConversationId(conversationId);
+                    setTab("whatsapp");
+                  }}
+                  printing={printer.printing}
+                />
+              ) : null}
                 {current === "cash" && manager ? <Cash data={data} onRefresh={() => refresh()} /> : null}
+                {current === "whatsapp" && cashier ? <WhatsAppInbox initialConversationId={whatsappConversationId} onOpenOrders={() => setTab("orders")} restaurantId={restaurant.id} /> : null}
               </>
             )}
           </View>
@@ -245,6 +274,7 @@ export function Workspace({
               accessibilityRole="tab"
               accessibilityState={{ selected: current === id }}
               onPress={() => {
+                if (id === "whatsapp") setWhatsAppConversationId(undefined);
                 setTab(id);
                 setMessage("");
               }}
@@ -286,7 +316,7 @@ export function Workspace({
           {manager ? (
             <>
               <Label muted>
-                Notificaciones: {notifications.status === "ready" ? "activas" : notifications.status === "denied" ? "sin permiso" : notifications.status === "unsupported" ? "requieren app instalada" : notifications.status === "error" ? "pendientes de Firebase" : "configurando"}
+                Notificaciones: {notifications.status === "ready" ? "activas" : notifications.status === "denied" ? "sin permiso" : notifications.status === "unsupported" ? "requieren app instalada" : notifications.status === "error" ? "pendientes de configurar en este dispositivo" : "configurando"}
               </Label>
               <Button
                 title={printer.connection ? `Impresora: ${printer.connection.name}` : "Configurar impresora"}

@@ -15,6 +15,7 @@ export type Product = {
   category_id: string;
 };
 export type Table = {
+  activeVisitId?: string | null;
   id: string;
   name: string;
   code: string;
@@ -38,6 +39,17 @@ export type Group = {
 };
 export type Payment = "cash" | "qr" | "bank_transfer" | "card" | "other";
 export type Order = {
+  printed_at?: string | null;
+  accepted_at?: string | null;
+  pos_print_state?: "printing" | "printed" | "failed" | "uncertain" | null;
+  table_visit_id?: string | null;
+  table_account_open?: boolean;
+  order_origin?: string;
+  taken_by?: string;
+  bank_payment_required?: boolean;
+  bank_group_session_id?: string | null;
+  group_prepaid_amount?: number;
+  group_cash_due?: number;
   id: string;
   table_id: string | null;
   order_number: string;
@@ -54,6 +66,7 @@ export type Order = {
   payment_receipt_url: string | null;
   payment_receipt_reference: string | null;
   customer_name: string;
+  whatsappConversationId?: string | null;
   total: number;
   notes: string;
   created_at: string;
@@ -103,6 +116,7 @@ export type Snapshot = {
   orders: Order[];
   tables: Table[];
   settings: {
+    bankQrAvailable?: boolean;
     currency: string;
     qr_payment_url: string | null;
     table_orders_enabled: boolean;
@@ -135,4 +149,52 @@ export type Receipt = {
   mimeType?: string | null;
   fileName?: string | null;
   fileSize?: number;
+};
+
+export type WhatsAppInboxMessage = {
+  id: string;
+  messageId: string;
+  conversationId?: string;
+  phone: string;
+  direction: "inbound" | "outbound";
+  type: string;
+  text: string;
+  timestamp: string;
+};
+
+export type WhatsAppInboxConversation = {
+  id: string;
+  phone: string;
+  displayName: string;
+  state: string;
+  lastMessageAt: string;
+  lastMessage?: WhatsAppInboxMessage;
+  needsReply: boolean;
+  tags: string[];
+  acquisitionSource: "meta_entry" | "direct";
+  acquisitionDetail: string;
+  freeWindowExpiresAt?: string;
+  activeOrder?: {
+    id: string;
+    orderNumber: string;
+    status: string;
+    paymentStatus: string;
+    total: number;
+    origin: string;
+    createdAt: string;
+  };
+};
+
+export type WhatsAppInboxQuickReply = {
+  id: string;
+  title: string;
+  body: string;
+};
+
+export type WhatsAppInbox = {
+  conversations: WhatsAppInboxConversation[];
+  selectedConversation?: WhatsAppInboxConversation;
+  messages: WhatsAppInboxMessage[];
+  quickReplies: WhatsAppInboxQuickReply[];
+  whatsappConfigured: boolean;
 };

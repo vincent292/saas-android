@@ -1,7 +1,6 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +10,7 @@ import {
   type TextInputProps,
 } from "react-native";
 import { X, type LucideIcon } from "lucide-react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ModalFrame } from "./ModalFrame";
 export const c = {
   ink: "#12355B",
   lime: "#C7F000",
@@ -159,23 +158,24 @@ export function Sheet({
   visible?: boolean;
 }>) {
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={s.sheet}>
-        <View style={s.sheetHeader}>
+    <ModalFrame visible={visible} onClose={onClose}>
+        <View style={s.sheetHeader} testID="pos-sheet-header">
           <View style={{ flex: 1 }}>
             <Title>{title}</Title>
           </View>
           <IconButton icon={X} label="Cerrar" onPress={onClose} />
         </View>
         <ScrollView
+          style={{ flex: 1, minHeight: 0 }}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={s.sheetBody}
+          testID="pos-sheet-body"
         >
           {children}
         </ScrollView>
-        {footer && <View style={s.footer}>{footer}</View>}
-      </SafeAreaView>
-    </Modal>
+        {footer && <ScrollView style={{ flexGrow: 0, maxHeight: "45%" }} keyboardShouldPersistTaps="handled" contentContainerStyle={s.footer} testID="pos-sheet-footer">{footer}</ScrollView>}
+    </ModalFrame>
   );
 }
 export function Money({
@@ -249,8 +249,8 @@ export const s = StyleSheet.create({
     alignItems: "center",
     gap: 14,
   },
-  sheet: { flex: 1, backgroundColor: c.white },
   sheetHeader: {
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,

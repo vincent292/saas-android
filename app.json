@@ -2,7 +2,7 @@
   "expo": {
     "name": "Yopido POS",
     "slug": "yopido-pos-mobile",
-    "version": "1.0.0",
+    "version": "1.0.4",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "yopidoposmobile",
@@ -11,10 +11,11 @@
       "bundleIdentifier": "com.yopido.pos",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSBluetoothAlwaysUsageDescription": "Yopido POS usa Bluetooth para imprimir comandas y recibos.",
-        "NSBluetoothPeripheralUsageDescription": "Yopido POS usa Bluetooth para imprimir comandas y recibos.",
-        "NSLocalNetworkUsageDescription": "Yopido POS usa la red local para conectarse a impresoras Wi-Fi."
-      }
+        "NSLocalNetworkUsageDescription": "Yopido POS usa la red local para conectarse a impresoras Wi-Fi.",
+        "NSBluetoothAlwaysUsageDescription": "Yopido POS usa Bluetooth para conectarse a tu impresora térmica."
+      },
+      "supportsTablet": true,
+      "buildNumber": "5"
     },
     "android": {
       "package": "com.yopido.pos",
@@ -29,13 +30,15 @@
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_ADMIN",
         "android.permission.BLUETOOTH_CONNECT",
-        "android.permission.BLUETOOTH_SCAN",
-        "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.ACCESS_WIFI_STATE",
-        "android.permission.CHANGE_WIFI_MULTICAST_STATE"
-      ]
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+        "android.permission.WAKE_LOCK"
+      ],
+      "versionCode": 5
     },
     "web": {
       "output": "static",
@@ -74,12 +77,31 @@
           "defaultChannel": "pos-orders",
           "icon": "./assets/images/android-icon-monochrome.png",
           "sounds": [
-            "./assets/notificaciones/notificaiones.mp3"
+            "./assets/notificaciones/notificaiones.mp3",
+            "./assets/notificaciones/pos_order.wav"
           ]
         }
       ],
       "expo-audio",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
+        }
+      ],
+      "./plugins/with-ios-build-compat",
+      [
+        "react-native-ble-plx",
+        {
+          "bluetoothAlwaysPermission": "Yopido POS usa Bluetooth para conectarse a tu impresora térmica.",
+          "isBackgroundEnabled": false,
+          "neverForLocation": true
+        }
+      ],
+      "./plugins/with-print-station"
     ],
     "experiments": {
       "typedRoutes": true,

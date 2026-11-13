@@ -1,15 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Modal, Pressable, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Minus, Plus, RotateCcw, X } from "lucide-react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ModalFrame } from "./ModalFrame";
 
 const AnimatedImage = Animated.createAnimatedComponent(Image);
 
 export function ReceiptViewer({ uri, onClose }: { uri: string; onClose: () => void }) {
-  const { width, height } = useWindowDimensions();
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const translateX = useSharedValue(0);
@@ -64,14 +64,13 @@ export function ReceiptViewer({ uri, onClose }: { uri: string; onClose: () => vo
   }
 
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#07111D" }}>
-        <View style={{ minHeight: 58, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+    <ModalFrame dark keyboardAvoiding={false} onClose={onClose}>
+        <View style={{ flexShrink: 0, minHeight: 58, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <Text style={{ color: "white", fontSize: 17, fontWeight: "700" }}>Comprobante</Text>
           <ViewerButton label="Cerrar" onPress={onClose}><X color="white" size={24} /></ViewerButton>
         </View>
         <GestureDetector gesture={Gesture.Simultaneous(pinch, pan)}>
-          <View style={{ flex: 1, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+          <View onLayout={(event) => { const { width, height } = event.nativeEvent.layout; setViewport({ width, height }); }} style={{ flex: 1, minHeight: 0, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
             <AnimatedImage
               accessibilityLabel="Imagen del comprobante"
               cachePolicy="none"
@@ -83,7 +82,7 @@ export function ReceiptViewer({ uri, onClose }: { uri: string; onClose: () => vo
               }}
               recyclingKey={uri}
               source={uri}
-              style={[{ width, height: height - 150 }, animatedStyle]}
+              style={[{ width: viewport.width, height: viewport.height }, animatedStyle]}
             />
             {loading ? (
               <View style={{ position: "absolute", alignItems: "center", gap: 12 }}>
@@ -103,13 +102,12 @@ export function ReceiptViewer({ uri, onClose }: { uri: string; onClose: () => vo
             ) : null}
           </View>
         </GestureDetector>
-        <View style={{ minHeight: 72, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 14 }}>
+        <View style={{ flexShrink: 0, minHeight: 72, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 14 }}>
           <ViewerButton label="Alejar" onPress={() => zoom(-0.5)}><Minus color="white" size={23} /></ViewerButton>
           <ViewerButton label="Restablecer zoom" onPress={reset}><RotateCcw color="white" size={21} /></ViewerButton>
           <ViewerButton label="Acercar" onPress={() => zoom(0.5)}><Plus color="white" size={23} /></ViewerButton>
         </View>
-      </SafeAreaView>
-    </Modal>
+    </ModalFrame>
   );
 }
 

@@ -13,16 +13,18 @@ import {
   Clock3,
   Eye,
   ImagePlus,
+  MessageCircle,
   Printer,
   RefreshCw,
   type LucideIcon,
 } from "lucide-react-native";
 import { api, errorMessage } from "@/lib/api";
+import { confirmCashHandoff } from "@/lib/cash-handoff";
 import type { Order, Payment, Receipt, Snapshot } from "@/lib/types";
 import { Button, c, Empty, Field, Label, Money, Notice, s, Sheet } from "./ui";
 import { paymentLabels, Payments } from "./Sale";
-import { ReceiptPicker } from "./ReceiptPicker";
 import { ReceiptViewer } from "./ReceiptViewer";
+import { BankQrPayment } from "./BankQrPayment";
 export const statusLabels = {
   pending: "Nuevo",
   accepted: "Aceptado",
@@ -50,11 +52,13 @@ export function Orders({
   data,
   onRefresh,
   onPrint,
+  onOpenWhatsApp,
   printing = false,
 }: {
   data: Snapshot;
   onRefresh: () => Promise<void>;
   onPrint: (order: Order) => Promise<boolean>;
+  onOpenWhatsApp?: (conversationId: string) => void;
   printing?: boolean;
 }) {
   const [filter, setFilter] = useState("active"),
@@ -69,6 +73,7 @@ export function Orders({
     setQuickError("");
     setQuickMessage("");
     try {
+      if(action==="status"&&payload.next==="delivered"&&!await confirmCashHandoff(order,()=>setSelected(order.id)))return;
       const result = await api<{ status?: string; riderName?: string }>("", {
         restaurantId: data.restaurant.id,
         orderId: order.id,
@@ -155,16 +160,7 @@ export function Orders({
             (item) => item.order_id === o.id,
           );
           const hasKitchenFlow = data.settings.kitchen_enabled !== false;
-          const nextStatus =
-            o.status === "accepted"
-              ? hasKitchenFlow
-                ? "preparing"
-                : "ready"
-              : o.status === "preparing"
-                ? "ready"
-                : o.status === "ready" && o.order_type !== "delivery"
-                  ? "delivered"
-                  : null;
+          const nextStatus = !hasKitchenFlow&&["accepted","preparing"].includes(o.status)?"ready":o.status==="ready"&&o.order_type!=="delivery"?"delivered":null;
           const busy = quickBusy?.startsWith(`${o.id}:`) || false;
           return (
             <View
@@ -263,18 +259,27 @@ export function Orders({
                   disabled={busy}
                   onPress={() => setSelected(o.id)}
                 />
+                {o.whatsappConversationId && onOpenWhatsApp ? (
+                  <QuickAction
+                    title="Chat"
+                    icon={MessageCircle}
+                    disabled={busy}
+                    onPress={() => onOpenWhatsApp(o.whatsappConversationId ?? "")}
+                  />
+                ) : null}
                 {data.restaurant.canManage &&
                   o.status === "pending" && (
                     <QuickAction
                       title="Aceptar"
                       icon={Check}
                       primary
-                      disabled={busy}
+                      disabled={busy || Boolean(o.bank_payment_required && o.payment_status !== "paid")}
                       onPress={() => void quickMutate(o, "accept", {})}
                     />
                   )}
                 {data.restaurant.canManage &&
                   o.payment_status === "pending" &&
+                  o.payment_method !== "qr" && !o.bank_payment_required &&
                   !["delivered", "cancelled"].includes(o.status) && (
                     <QuickAction
                       title="Cobrar"
@@ -288,14 +293,12 @@ export function Orders({
                       }
                     />
                   )}
-                {data.restaurant.canManage && nextStatus && (
+                {data.restaurant.canManage && nextStatus && !(o.bank_payment_required && o.payment_status !== "paid") && (
                   <QuickAction
                     title={
-                      nextStatus === "preparing"
-                        ? "A cocina"
-                        : nextStatus === "ready"
+                      nextStatus === "ready"
                           ? "Marcar listo"
-                          : "Entregado"
+                          : o.order_type === "table" ? "Servir en mesa" : "Entregado"
                     }
                     icon={Check}
                     primary
@@ -453,6 +456,7 @@ function OrderDetail({
     setError("");
     setMessage("");
     try {
+      if(payload&&typeof payload==="object"&&"action" in payload&&payload.action==="status"&&"next" in payload&&payload.next==="delivered"&&!await confirmCashHandoff(order))return;
       const result = await api<{ status?: string; riderName?: string }>(
         "",
         payload,
@@ -515,18 +519,9 @@ function OrderDetail({
     data.restaurant.canManage &&
     order.payment_status === "pending" &&
     ["pending", "accepted", "preparing", "ready"].includes(order.status);
-  const canAccept = data.restaurant.canManage && order.status === "pending";
+  const canAccept = data.restaurant.canManage && order.status === "pending" && !((order.bank_payment_required || payment === "qr") && order.payment_status !== "paid");
   const hasKitchenFlow = data.settings.kitchen_enabled !== false;
-  const next =
-    order.status === "accepted"
-      ? hasKitchenFlow
-        ? "preparing"
-        : "ready"
-      : order.status === "preparing"
-        ? "ready"
-        : order.status === "ready" && order.order_type !== "delivery"
-          ? "delivered"
-          : null;
+  const next = !hasKitchenFlow&&["accepted","preparing"].includes(order.status)?"ready":order.status==="ready"&&order.order_type!=="delivery"?"delivered":null;
   return (
     <>
     <Sheet
@@ -601,6 +596,8 @@ function OrderDetail({
       <Label>
         {order.payment_status === "paid" ? "Pago aprobado" : "Pago pendiente"}
       </Label>
+      {hasKitchenFlow&&["accepted","preparing"].includes(order.status)?<Notice message="Enviado a cocina. Cocina marcará el pedido como listo; caja confirma la entrega."/>:null}
+      {order.payment_method==="cash"&&order.payment_status==="pending"?<Notice message={order.order_type==="table"&&order.table_account_open?"EFECTIVO PENDIENTE · Cobrar al cerrar la cuenta de la mesa.":"EFECTIVO PENDIENTE · Cobrar antes de entregar."}/>:null}
       <Button
         title="Reimprimir ticket"
         icon={Printer}
@@ -617,27 +614,11 @@ function OrderDetail({
           onPress={() => void viewReceipt()}
         />
       )}
-      {order.payment_status === "pending" && order.status !== "cancelled" && (
-        <>
-          <ReceiptPicker
-            value={receipt}
-            onChange={setReceipt}
-            disabled={busy}
-          />
-          {receipt && (
-            <Button
-              title="Adjuntar comprobante"
-              icon={ImagePlus}
-              busy={busy}
-              onPress={() => void mutate({ ...base, action: "receipt" }, true)}
-            />
-          )}
-        </>
-      )}
       {canCharge && (
         <>
-          <Payments value={payment} onChange={setPayment} disabled={busy} />
-          <Field
+          {order.bank_group_session_id ? <Notice message={`Pagado por QR: ${Number(order.group_prepaid_amount ?? 0).toFixed(2)}. Efectivo pendiente: ${Number(order.group_cash_due ?? 0).toFixed(2)}. No cobres el total nuevamente.`} /> : null}
+          {!order.bank_payment_required ? <Payments value={payment} onChange={setPayment} disabled={busy} cashOnly={Boolean(order.bank_group_session_id)} /> : null}
+          {(payment === "qr" || order.bank_payment_required) && !order.bank_group_session_id ? <BankQrPayment restaurantId={data.restaurant.id} orderId={order.id} autoStart={Boolean(order.bank_payment_required)} onPaid={() => { void onRefresh(); }} /> : <><Field
             label="Referencia de pago"
             value={reference}
             onChangeText={setReference}
@@ -660,6 +641,7 @@ function OrderDetail({
               )
             }
           />
+          </>}
         </>
       )}
       {canAccept && (
@@ -670,14 +652,12 @@ function OrderDetail({
           onPress={() => void mutate({ ...base, action: "accept" })}
         />
       )}
-      {data.restaurant.canManage && next && (
+      {data.restaurant.canManage && next && !(order.bank_payment_required && order.payment_status !== "paid") && (
         <Button
           title={
-            next === "preparing"
-              ? "Enviar a cocina"
-              : next === "ready"
+            next === "ready"
                 ? "Marcar listo"
-                : "Marcar entregado"
+                : order.order_type === "table" ? "Servir en mesa" : "Marcar entregado"
           }
           icon={Check}
           secondary

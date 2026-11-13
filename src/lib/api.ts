@@ -14,6 +14,17 @@ export class ApiError extends Error {
   }
 }
 const messages: Record<string, string> = {
+  "cash-payment-required": "Este pedido es en efectivo. Registra el cobro antes de entregarlo.",
+  "print-forbidden": "Tu cuenta no tiene permiso para administrar la impresión de esta sucursal.",
+  "print-invalid-input": "No se pudo identificar la impresión. Actualiza los pedidos antes de reintentar.",
+  "table-account-changed": "La cuenta de esta mesa cambió. Actualiza antes de cerrar.",
+  "insufficient-cash-received": "El efectivo no cubre el saldo actual de la mesa.",
+  "bank-payment-required": "El pago debe ser confirmado por el banco. Abre el QR del pedido.",
+  "bank-cancel-qr-first": "Primero anula el QR y espera la confirmación bancaria antes de cambiar de pago o cancelar.",
+  "bank-connection-unavailable": "No hay una cuenta bancaria habilitada para este local ni un respaldo autorizado.",
+  "bank-order-ineligible": "Este pedido no permite un nuevo QR. Revisa si ya está pagado o pertenece a un grupo.",
+  "bank-operation-busy": "Hay una verificación en curso. Espera unos segundos.",
+  "bank-operation-failed": "No se pudo completar la operación bancaria. Conservamos el pedido; revisa su estado antes de reintentar.",
   "no-open-cash": "La caja esta cerrada.",
   "no-open-session": "La caja esta cerrada.",
   "session-open": "Ya hay una caja abierta.",
@@ -32,6 +43,7 @@ export async function api<T>(
   query = "",
   payload?: unknown,
   receipt?: Receipt | null,
+  path = "/api/mobile/pos",
 ): Promise<T> {
   if (!supabase) throw new Error("Falta configurar la conexion.");
   const { data, error } = await supabase.auth.getSession();
@@ -65,7 +77,7 @@ export async function api<T>(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45000);
   try {
-    const response = await expoFetch(`${config.apiUrl}/api/mobile/pos${query}`, {
+    const response = await expoFetch(`${config.apiUrl}${path}${query}`, {
       method: payload ? "POST" : "GET",
       headers,
       body,
@@ -91,4 +103,8 @@ export async function api<T>(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export function whatsappApi<T>(query = "", payload?: unknown) {
+  return api<T>(query, payload, undefined, "/api/mobile/whatsapp");
 }
