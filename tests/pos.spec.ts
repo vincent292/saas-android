@@ -1,11 +1,11 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { cashTotals, parseAmount, tableFromQr } from '../src/lib/domain';
 
 const restaurantId = '11111111-1111-4111-8111-111111111111';
 const productId = '22222222-2222-4222-8222-222222222222';
 const table = { id: '33333333-3333-4333-8333-333333333333', name: 'Mesa 4', code: 'M4', capacity: 4, status: 'available' };
-async function setup(page: Page, waiter = false, initialShiftActive = true, kitchenEnabled = true, withRider = false, withTableCall = false, overrides: { tables?: Array<typeof table & { activeVisitId?: string }>; orders?: Array<Record<string, unknown>>; productName?: string; productPrice?: number; groups?: Array<{ id: string; product_id: string; name: string; min_choices: number; max_choices: number; is_required: boolean }>; options?: Array<{ id: string; product_id: string; option_group_id: string; name: string; price_delta: number }>; variants?: Array<{ id: string; product_id: string; name: string; price_delta: number }> } = {}) {
+async function setup(page: Page, waiter = false, initialShiftActive = true, kitchenEnabled = true, withRider = false, withTableCall = false, overrides: { tables?: Array<typeof table & { activeVisitId?: string }>; orders?: Array<Record<string, unknown>>; productName?: string; productPrice?: number; groups?: Array<{ id: string; product_id: string; name: string; min_choices: number; max_choices: number; is_required: boolean }>; options?: Array<{ id: string; product_id: string; option_group_id: string; name: string; price_delta: number }>; variants?: Array<{ id: string; product_id: string; name: string; price_delta: number }>; realtime?: (socket: WebSocketRoute) => void } = {}) {
   const calls: Record<string, unknown>[] = [];
   const profile = { id: '44444444-4444-4444-8444-444444444444', full_name: 'Ana Perez' };
   const restaurant = { id: restaurantId, name: 'Restaurante de prueba', slug: 'prueba', role: waiter ? 'waiter' : 'cashier', canManage: !waiter };
@@ -31,7 +31,7 @@ async function setup(page: Page, waiter = false, initialShiftActive = true, kitc
     const body = route.request().url().includes('/token') ? { access_token: token, refresh_token: 'test-refresh', token_type: 'bearer', expires_in: 3600, user } : user;
     await route.fulfill({ json: body });
   });
-  await page.routeWebSocket('**/realtime/**', (socket) => socket.close());
+  await page.routeWebSocket('**/realtime/**', overrides.realtime ?? ((socket) => socket.close()));
   await page.route('**/api/mobile/pos**', async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
     if (route.request().url().includes('/table-service')) {
@@ -623,4 +623,100 @@ for (const openTable of [false, true]) test(`cash handoff ${openTable ? 'serves 
     expect(dialogs[0]).toContain('antes de marcarlo entregado');
     expect(calls.some(call=>call.action==='status'||call.action==='charge')).toBe(false);
   }
+});
+
+test('WhatsApp realtime coalesces notifications and preserves the selected conversation and draft', async ({ page }) => {
+  let notify: (() => void) | undefined;
+  let privateChannel = false;
+  await setup(page, false, true, true, false, false, {
+    realtime: (socket) => {
+      socket.onMessage((message) => {
+        if (typeof message !== 'string') return;
+        const [joinRef, ref, topic, event, payload] = JSON.parse(message);
+        if (event === 'phx_join') {
+          socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', {
+            status: 'ok', response: { postgres_changes: payload.config?.postgres_changes ?? [] },
+          }]));
+          if (topic === 'realtime:whatsapp-crm:' + restaurantId) {
+            privateChannel = payload.config.private === true;
+            notify = () => socket.send(JSON.stringify([joinRef, null, topic, 'broadcast', { type: 'broadcast', event: 'changed', payload: { changed: true } }]));
+          }
+        } else if (event === 'heartbeat' || event === 'phx_leave') {
+          socket.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {} }]));
+        }
+      });
+    },
+  });
+  const firstId = '77777777-7777-4777-8777-777777777777';
+  const secondId = '88888888-8888-4888-8888-888888888888';
+  const timestamp = new Date().toISOString();
+  let secondText = 'Mensaje del segundo chat';
+  let reads = 0;
+  let activeReads = 0;
+  let maxActiveReads = 0;
+  let holdFirst: (() => void) | undefined;
+  let holdNext = false;
+  const makeConversation = (id: string, displayName: string, text: string) => ({
+    id, displayName, phone: id === firstId ? '70000001' : '70000002', state: 'handoff',
+    lastMessageAt: timestamp, needsReply: true, tags: [], acquisitionSource: 'direct',
+    acquisitionDetail: 'Directo', lastMessage: { id: id + text, messageId: id + text, conversationId: id,
+      direction: 'inbound', type: 'text', text, timestamp },
+  });
+  await page.route('**/api/mobile/whatsapp**', async (route) => {
+    reads++;
+    activeReads++;
+    maxActiveReads = Math.max(maxActiveReads, activeReads);
+    try {
+      const id = new URL(route.request().url()).searchParams.get('conversation') ?? firstId;
+      const conversations = [makeConversation(firstId, 'Cliente uno', 'Mensaje del primer chat'), makeConversation(secondId, 'Cliente dos', secondText)];
+      const selected = conversations.find((conversation) => conversation.id === id)!;
+      if (holdNext && id === firstId) {
+        holdNext = false;
+        await new Promise<void>((resolve) => { holdFirst = resolve; });
+      }
+      await route.fulfill({ json: { conversations, selectedConversation: selected, messages: [selected.lastMessage], quickReplies: [], whatsappConfigured: true } });
+    } finally {
+      activeReads--;
+    }
+  });
+  await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
+  await expect(page.getByLabel('Abrir chat con Cliente dos')).toBeVisible();
+  await expect.poll(() => privateChannel).toBe(true);
+  await expect.poll(() => activeReads).toBe(0);
+
+  holdNext = true;
+  notify!();
+  await expect.poll(() => Boolean(holdFirst)).toBe(true);
+  await page.getByLabel('Abrir chat con Cliente dos').click();
+  await expect(page.getByText('Cliente dos', { exact: true })).toBeVisible();
+  await expect(page.getByText('Mensaje del primer chat', { exact: true })).toHaveCount(0);
+  holdFirst!();
+  await expect(page.getByText(secondText, { exact: true })).toBeVisible();
+  await page.getByLabel('Escribe un mensaje de WhatsApp').fill('Borrador sin enviar');
+  await expect.poll(() => activeReads).toBe(0);
+  const readsBefore = reads;
+  secondText = 'Respuesta nueva por realtime';
+  notify!();
+  notify!();
+  notify!();
+  await expect(page.getByText(secondText, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Escribe un mensaje de WhatsApp')).toHaveValue('Borrador sin enviar');
+  expect(reads - readsBefore).toBe(1);
+  expect(maxActiveReads).toBe(1);
+  const durations: number[] = [];
+  for (let index = 0; index < 30; index++) {
+    secondText = `Respuesta de prueba ${index + 1}`;
+    const started = performance.now();
+    notify!();
+    await expect(page.getByText(secondText, { exact: true })).toBeVisible();
+    durations.push(performance.now() - started);
+    await expect.poll(() => activeReads).toBe(0);
+  }
+  durations.sort((a, b) => a - b);
+  console.log('WhatsApp realtime local timing (ms)', {
+    samples: durations.length,
+    median: Math.round((durations[14] + durations[15]) / 2),
+    p95: Math.round(durations[28]),
+    max: Math.round(durations[29]),
+  });
 });
